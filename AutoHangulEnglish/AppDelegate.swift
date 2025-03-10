@@ -20,8 +20,6 @@ struct AutoHangulEnglishApp: App {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
-    // MARK: - Properties
-    
     // Status bar properties
     var statusItem: NSStatusItem!
     let menu = NSMenu()
@@ -39,7 +37,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     // Text and language processing
     var currentKeyStream = ""
     var longestShortcutLength = 0
-    var string_count = 0
     private var languageToggleOption = 1
     var lastConversionTime: Date?
     var lastOriginalText: String?
@@ -54,8 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var eventStream: FSEventStreamRef?
     var snippets = [String: String]()
     
-    // Machine learning model
-    var model: MLModel?
+    // Language classifier
     let handler = LanguageClassifierHandler()
     
     // Settings
@@ -71,8 +67,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         get { UserDefaults.standard.float(forKey: "confidenceThreshold") }
         set { UserDefaults.standard.set(newValue, forKey: "confidenceThreshold") }
     }
-    
-    // MARK: - App Lifecycle
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         checkAccessibilityPermissions()
@@ -90,44 +84,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         return false
     }
     
-    // MARK: - Setup Methods
-    
-    
-    private func loadModel() {
-        guard let modelURL = Bundle.main.url(forResource: "CRF", withExtension: "mlmodel") else {
-            print("Model 'CRF.mlmodel' not found in bundle")
-            return
-        }
-        do {
-            model = try MLModel(contentsOf: modelURL)
-            print("CRF.mlmodel loaded successfully.")
-        } catch {
-            print("Error loading CRF.mlmodel: \(error)")
-        }
+    private func setupApplication() {
+        handler.loadModel() // Load model through handler
+        setupStatusMenu()
+        setupFileSystem()
+        reloadSnippets()
+        startFileMonitoring()
+        enableKeyMonitoring()
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(inputSourceChanged),
+            name: NSNotification.Name("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"),
+            object: nil
+        )
     }
-    
-    
-//    Legacy
-//    private func setupApplication() {
-//        loadModel()
-//        setupStatusMenu()
-//        setupFileSystem()
-//        reloadSnippets()
-//        startFileMonitoring()
-//        enableKeyMonitoring()
-//        DistributedNotificationCenter.default().addObserver(
-//            self,
-//            selector: #selector(inputSourceChanged),
-//            name: NSNotification.Name("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"),
-//            object: nil
-//        )
-//    }
     
     private func setupSettings() {
         UserDefaults.standard.register(defaults: [
             "processOnSpace": false,
             "bufferLengthThreshold": 10,
-            "confidenceThreshold": 0.99
+            "confidenceThreshold": 0.9 // Adjusted to a more reasonable default
         ])
     }
     
@@ -138,21 +114,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         statusItem.button?.image = icon
         updateMenuState()
     }
-    
-    private func loadModel() {
-        guard let modelURL = Bundle.main.url(forResource: "model", withExtension: "mlpackage") else {
-            print("Model not found")
-            return
-        }
-        do {
-            model = try MLModel(contentsOf: modelURL)
-            print("Model loaded successfully.")
-        } catch {
-            print("Error loading model: \(error)")
-        }
-    }
-    
-    // MARK: - Accessibility
     
     private func checkAccessibilityPermissions() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
@@ -165,17 +126,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     
     private func showAccessibilityAlert() {
         let alert = NSAlert()
-        alert.messageText = "접근성 권한 필요"
-        alert.informativeText = "이 앱은 키보드 이벤트를 모니터링하기 위해 접근성 권한이 필요합니다."
-        alert.addButton(withTitle: "설정 열기")
-        alert.addButton(withTitle: "종료")
+        alert.messageText = "Accessibility Permissions Required"
+        alert.informativeText = "This app requires accessibility permissions to monitor keyboard events."
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Quit")
         if alert.runModal() == .alertFirstButtonReturn {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         }
         NSApp.terminate(nil)
     }
-    
-    // MARK: - Key Monitoring
     
     private func enableKeyMonitoring() {
         guard keyDownMonitor == nil, keyUpMonitor == nil, mouseClickMonitor == nil else { return }
@@ -194,7 +153,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func handleKeyUp(_ event: NSEvent) {
         pressedKeys.remove(event.keyCode)
     }
-    // MARK: Handel Key Event
+    
     private func handleKeyEvent(_ event: NSEvent) {
         guard event.type == .keyDown,
               let cgEvent = event.cgEvent,
@@ -208,7 +167,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let pauseKeys: Set<UInt16> = [UInt16(kVK_ANSI_1), UInt16(kVK_ANSI_2), UInt16(kVK_ANSI_3)]
         if pauseKeys.isSubset(of: pressedKeys) {
             pressedKeys.remove(event.keyCode)
-            print("Detected simultaneous press of 1, 2, 3 ,Pausing now")
+            print("Pausing app with 1+2+3 shortcut")
             togglePause()
             deleteCharacters(count: 3)
             return
@@ -225,7 +184,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             return
         }
         
-        // Reset buffer on non-text keys
         let nonTextKeyCodes: Set<UInt16> = [
             UInt16(kVK_UpArrow), UInt16(kVK_DownArrow),
             UInt16(kVK_LeftArrow), UInt16(kVK_RightArrow),
@@ -241,60 +199,41 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             return
         }
         
-        // First buffer cannot be space
         if currentKeyStream.isEmpty && chars == " " {
             return
         }
         
-        // Define sentence-ending characters
-        let sentenceEnders: Set<String> = [" ", "!", "?", "\n"]  // Enter is "\n"
-        
-        // Add character to buffer
+        let sentenceEnders: Set<String> = [" ", "!", "?", "\n"]
         currentKeyStream += chars
         
-        // Process buffer if Delete is pressed
         if event.keyCode == kVK_Delete {
             resetAutomata()
             return
-        }
-        // Process if it's a sentence-ender and buffer is long enough
-        else if sentenceEnders.contains(chars) && currentKeyStream.count >= bufferLengthThreshold {
+        } else if sentenceEnders.contains(chars) && currentKeyStream.count >= bufferLengthThreshold {
             processBuffer(isSpaceTriggered: true)
-        }
-        // Process if buffer exceeds max length (bufferLengthThreshold + 10)
-        else if currentKeyStream.count >= bufferLengthThreshold + 10 {
+        } else if currentKeyStream.count >= bufferLengthThreshold + 10 {
             processBuffer(isSpaceTriggered: false)
         }
         
-        print("기본: ", currentKeyStream)
+        print("Current buffer: ", currentKeyStream)
     }
-    
-    // MARK: - Text Processing
     
     private func processBuffer(isSpaceTriggered: Bool) {
         let currentLang = getCurrentLanguage()
-        print("current lanauge:", currentLang)
         let bufferToProcess = currentLang == .ko ? hangulToQwerty(currentKeyStream) : currentKeyStream
         
-        guard let prob = handler.predict(word: bufferToProcess) else {
-            print("처리 불가")
+        guard let prediction = handler.predict(text: bufferToProcess) else {
+            print("Prediction failed")
             resetAutomata()
             return
         }
-        if prob >= 0.5 {
-            let englishProbability = String(format: "%.2f", prob * 100)
-            print("영어 확률: \(englishProbability)%")
-        } else {
-            let koreanProbability = String(format: "%.2f", (1 - prob) * 100)
-            print("한국어 확률: \(koreanProbability)%")
-        }
         
-        let isEnglish: Bool
-        if prob < (1.0 - confidenceThreshold) {
-            isEnglish = false
-        } else if prob > confidenceThreshold {
-            isEnglish = true
-        } else {
+        print("Prediction: \(prediction.label) with confidence: \(prediction.confidence)%")
+        
+        let isEnglish = prediction.label.contains("English")
+        let confidence = Float(prediction.confidence.dropLast()) ?? 0.0
+        
+        if confidence < confidenceThreshold * 100 {
             resetAutomata()
             return
         }
@@ -304,44 +243,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             return
         } else if currentLang == .en && !isEnglish {
             let newBuffer = convEn2Ko(currentKeyStream)
-            print("newBuffer",newBuffer)
-            print("delete", currentKeyStream.count)
             deleteCharacters(count: currentKeyStream.count)
             typeText(newBuffer)
             toggleLanguage(option: languageToggleOption)
-            //
-            //            for key in currentKeyStream {
-            //                hautomata.hangulAutomata(key: qwertyToHangul(String(key)))
-            //            }
-            //            let buffer = hautomata.buffer.reduce("") { $0 + $1 }
-            //            let deleteCount = isSpaceTriggered ? bufferLength + 1 : bufferLength
-            //            deleteCharacters(count: deleteCount)
-            //            let typeBuffer = isSpaceTriggered ? buffer + " " : buffer
-            //            typeText(typeBuffer)
-            //            toggleLanguage(option: languageToggleOption)
-            //            lastConversionTime = Date()
-            //            lastOriginalText = currentKeyStream
-            //            lastConvertedText = typeBuffer
-            //            lastSwitchedFromLang = .en
+            lastConversionTime = Date()
+            lastOriginalText = currentKeyStream
+            lastConvertedText = newBuffer
+            lastSwitchedFromLang = .en
         } else if currentLang == .ko && isEnglish {
-            print("in swap ko-> en")
-            print("debugmode")
-            print("Current Key Stream")
-            print(currentKeyStream)
-            var newBuffer = ""
-            for key in currentKeyStream {
-                newBuffer.append(hangulToQwerty(String(key)))
-            }
-            let Kor_Buffer = convEn2Ko(newBuffer)
-            print(Kor_Buffer)
-            deleteCharacters(count: Kor_Buffer.count)
-            print("how many del")
-            print(Kor_Buffer.count)
-            print("newbuffer")
-            print(newBuffer)
+            let newBuffer = hangulToQwerty(currentKeyStream)
+            deleteCharacters(count: currentKeyStream.count)
             typeText(newBuffer)
             toggleLanguage(option: languageToggleOption)
             lastConversionTime = Date()
+            lastOriginalText = currentKeyStream
             lastConvertedText = newBuffer
             lastSwitchedFromLang = .ko
         }
@@ -365,8 +280,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
         return count
     }
-    
-    // MARK: - Language Management
     
     private func getCurrentLanguage() -> Lang {
         guard let inputSource = TISCopyCurrentKeyboardInputSource()?.takeUnretainedValue() else {
@@ -441,13 +354,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         resetAutomata()
     }
     
-    // MARK: - Text Input
-    
     private func deleteCharacters(count: Int) {
-        postKeyEvent(keyCode: kVK_LeftArrow, keyDown: true)
-        postKeyEvent(keyCode: kVK_LeftArrow, keyDown: false)
-        postKeyEvent(keyCode: kVK_RightArrow, keyDown: true)
-        postKeyEvent(keyCode: kVK_RightArrow, keyDown: false)
         (0..<count).forEach { _ in
             postKeyEvent(keyCode: kVK_Delete, keyDown: true)
             postKeyEvent(keyCode: kVK_Delete, keyDown: false)
@@ -473,9 +380,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         event?.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(pid))
         event?.keyboardSetUnicodeString(stringLength: 1, unicodeString: [char])
         event?.post(tap: .cghidEventTap)
+        let eventUp = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false)
+        eventUp?.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(pid))
+        eventUp?.keyboardSetUnicodeString(stringLength: 1, unicodeString: [char])
+        eventUp?.post(tap: .cghidEventTap)
     }
-    
-    // MARK: - File Management
     
     private func setupFileSystem() {
         let fileManager = FileManager.default
@@ -544,8 +453,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         FSEventStreamRelease(stream)
     }
     
-    // MARK: - Menu Management
-    
     @objc private func togglePause() {
         isPaused.toggle()
         let iconName = isPaused ? "pause_keyboard" : "MenuIcon"
@@ -566,27 +473,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func updateMenuState() {
         menu.removeAllItems()
         
-        // "일시중지" 또는 "다시실행" 항목에 툴팁 추가
-        let pauseTitle = isPaused ? "다시실행" : "일시중지"
+        let pauseTitle = isPaused ? "Resume" : "Pause"
         let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(togglePause), keyEquivalent: "")
-        pauseItem.toolTip = "단축키: 1+2+3" // 툴팁으로 단축키 정보 표시
+        pauseItem.toolTip = "Shortcut: 1+2+3"
         menu.addItem(pauseItem)
         
-        // "설정" 항목 추가
-        menu.addItem(withTitle: "설정", action: #selector(openSettings), keyEquivalent: "")
-        
-        // 구분선 추가
+        menu.addItem(withTitle: "Settings", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit", action: #selector(quitApp), keyEquivalent: "q")
         
-        // "종료" 항목 추가
-        menu.addItem(withTitle: "종료", action: #selector(quitApp), keyEquivalent: "q")
-        
-        // 상태 바에 메뉴 연결
         statusItem.menu = menu
     }
-    
-    // GORK
-    // MARK: - Settings Window
     
     var settingsWindow: NSWindow?
     
@@ -601,34 +498,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
     
-    // MARK: - Settings View
-    
     struct SettingsView: View {
         @AppStorage("processOnSpace") private var processOnSpace = false
         @AppStorage("bufferLengthThreshold") private var bufferLengthThreshold = 10
-        @AppStorage("confidenceThreshold") private var confidenceThreshold: Double = 0.99
+        @AppStorage("confidenceThreshold") private var confidenceThreshold: Double = 0.9
         @AppStorage("languageToggleOption") private var languageToggleOption = 1
         @State private var showLanguageHelp = false
         
         var body: some View {
             VStack(spacing: 20) {
-                // Header
-                Text("한영 자동 변경 설정")
+                Text("Auto Language Switch Settings")
                     .font(.headline)
                     .padding(.top, 20)
                 
-                // Settings Form
                 VStack(alignment: .leading, spacing: 15) {
-                    // Process on Space
                     Toggle(isOn: $processOnSpace) {
-                        Text("스페이스바 누를때 감지")
+                        Text("Process on Space")
                             .font(.system(size: 14))
                     }
                     .toggleStyle(SwitchToggleStyle(tint: .blue))
                     
-                    // Buffer Length Threshold
                     HStack {
-                        Text("특정 입력 길이에 감지: \(bufferLengthThreshold)")
+                        Text("Buffer Length Threshold: \(bufferLengthThreshold)")
                             .font(.system(size: 14))
                         Spacer()
                         Stepper("", value: $bufferLengthThreshold, in: 1...50)
@@ -636,17 +527,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                             .frame(width: 50)
                     }
                     
-                    // Confidence Threshold
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("변경 확신 % : \(confidenceThreshold, specifier: "%.2f")")
+                        Text("Confidence Threshold: \(confidenceThreshold, specifier: "%.2f")")
                             .font(.system(size: 14))
                         Slider(value: $confidenceThreshold, in: 0.5...1.0, step: 0.01)
                             .accentColor(.green)
                     }
                     
-                    // Language Toggle Option
                     HStack {
-                        Text("언어 변경 방법")
+                        Text("Language Toggle Method")
                             .font(.system(size: 14))
                         Button(action: { showLanguageHelp.toggle() }) {
                             Image(systemName: "questionmark.circle")
@@ -654,16 +543,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                         }
                         .buttonStyle(PlainButtonStyle())
                         .popover(isPresented: $showLanguageHelp) {
-                            Text("이 옵션은 자동으로 언어가 안 변경될 경우, 자신에게 맞는 언어 변경 옵션을 선택합니다.")
+                            Text("Select the method that works best for switching languages on your system.")
                                 .font(.system(size: 15))
                                 .padding()
                                 .frame(width: 250)
                         }
                         Spacer()
                         Picker("", selection: $languageToggleOption) {
-                            Text("기본값").tag(1)
-                            Text("캡스락").tag(2)
-                            Text("컨트롤+스페이스").tag(3)
+                            Text("Default").tag(1)
+                            Text("Caps Lock").tag(2)
+                            Text("Control+Space").tag(3)
                         }
                         .pickerStyle(MenuPickerStyle())
                         .frame(width: 150)
@@ -671,11 +560,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 }
                 .padding(.horizontal, 20)
                 
-                // Reset Button
                 Button(action: {
                     processOnSpace = false
                     bufferLengthThreshold = 10
-                    confidenceThreshold = 0.99
+                    confidenceThreshold = 0.9
                     languageToggleOption = 1
                 }) {
                     Text("Reset to Default")
@@ -688,16 +576,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 }
                 .buttonStyle(PlainButtonStyle())
                 
-                // Tip for pause shortcut
-                Text("💡 1,2,3을 동시에 누르면 일시정지 됩니다")
+                Text("💡 Press 1+2+3 simultaneously to pause/resume")
                     .font(.system(size: 12))
                     .foregroundColor(.gray)
                     .padding(.bottom, 15)
                 
                 Spacer()
             }
-            .frame(width: 350, height: 320) // 팁 추가로 높이를 약간 늘림
+            .frame(width: 350, height: 320)
             .background(Color(NSColor.windowBackgroundColor))
         }
     }
 }
+
