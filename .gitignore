@@ -1,1 +1,7 @@
-build
+__pycache__/
+bin/
+obj/
+.build/
+dist/
+*.app/
+.DS_Store
