@@ -211,7 +211,7 @@ final class KeyboardService {
         if down.contains(code) { swallowed.insert(code) }
     }
 
-    private func cancel() {
+    func cancel() {
         generation += 1
         engine.reset()
     }

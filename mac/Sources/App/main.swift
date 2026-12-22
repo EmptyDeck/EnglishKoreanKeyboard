@@ -10,6 +10,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var permissionTimer: Timer?
     private var running = false
     private var menuApp: NSRunningApplication?
+    private var selfTest: SelfTest?
+    private var selfTestReport: String? {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--selftest"), flag + 1 < arguments.count else { return nil }
+        return arguments[flag + 1]
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -38,7 +44,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Ask once, then wait: no restart needed after the user ticks the box.
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         tryStart()
+        if let path = selfTestReport { startSelfTest(URL(fileURLWithPath: path)); return }
         if !running { waitForPermission() }
+    }
+
+    private func startSelfTest(_ report: URL) {
+        guard running else {
+            try? "ABORT: 손쉬운 사용 권한 없음\n".write(to: report, atomically: true, encoding: .utf8)
+            NSApp.terminate(nil)
+            return
+        }
+        settings.enabled = true
+        // Words undone during the test must not stay in the user's list.
+        let exceptions = settings.exceptions
+        engine.exceptions = []
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [settings] _ in
+            settings.exceptions = exceptions
+        }
+        selfTest = SelfTest(report: report, reset: { [service, engine] in
+            service?.cancel()
+            engine?.exceptions = []
+        })
+        selfTest?.run()
     }
 
     private func waitForPermission() {
