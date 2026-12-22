@@ -35,8 +35,8 @@ internal static class Program
         _ = ui.Handle;
         using var service = new KeyboardService(engine, settings, ui);
 
-        using var on = MakeIcon("한", Color.FromArgb(0, 103, 192));
-        using var off = MakeIcon("한", Color.Gray);
+        using var on = LoadIcon("tray-on.ico");
+        using var off = LoadIcon("tray-off.ico");
         using var tray = new NotifyIcon { Visible = true };
         var menu = new ContextMenuStrip();
 
@@ -108,18 +108,10 @@ internal static class Program
         tray.Visible = false;
     }
 
-    private static Icon MakeIcon(string glyph, Color color)
+    /// <summary>The frame matching the tray's size at the current DPI.</summary>
+    private static Icon LoadIcon(string name)
     {
-        using var bitmap = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var brush = new SolidBrush(color);
-            g.FillEllipse(brush, 0, 0, 31, 31);
-            using var font = new Font("Malgun Gothic", 17, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(glyph, font, Brushes.White, new RectangleF(0, 0, 32, 32), format);
-        }
-        return Icon.FromHandle(bitmap.GetHicon());
+        using var stream = typeof(Program).Assembly.GetManifestResourceStream(name)!;
+        return new Icon(stream, SystemInformation.SmallIconSize);
     }
 }

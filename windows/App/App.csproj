@@ -10,9 +10,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>2.0.0</Version>
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
+    <EmbeddedResource Include="..\..\assets\tray-on.ico" LogicalName="tray-on.ico" />
+    <EmbeddedResource Include="..\..\assets\tray-off.ico" LogicalName="tray-off.ico" />
     <Using Remove="System.IO" />
     <Using Include="System.IO" />
     <Content Include="..\..\model\ko_words.tsv;..\..\model\en_words.tsv;..\..\model\model.json"

@@ -84,8 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateIcon() {
-        let symbol = !running ? "exclamationmark.triangle" : settings.enabled ? "keyboard" : "pause.circle"
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "한영 자동 변환")
+        let image = running
+            ? Bundle.main.image(forResource: settings.enabled ? "menubar" : "menubar-paused")
+            : NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        image?.accessibilityDescription = "한영 자동 변환"
         image?.isTemplate = true
         statusItem.button?.image = image
     }

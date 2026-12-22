@@ -1,3 +1,5 @@
+<img src="assets/icon-mac-1024.png" width="128" align="right" alt="">
+
 # AutoHangulEnglish — 자동 한영 변환기 (v2)
 
 한/영 상태를 잘못 두고 쳐도, 단어가 끝나는 순간 알아서 고쳐 줍니다. macOS와 Windows.
