@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- UIAutomationClient, used only to recognise password fields -->
+    <UseWPF>true</UseWPF>
+    <AssemblyName>AutoHangulEnglish</AssemblyName>
+    <RootNamespace>AutoHangulEnglish.App</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>2.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\Core.csproj" />
+    <Using Remove="System.IO" />
+    <Using Include="System.IO" />
+    <Content Include="..\..\model\ko_words.tsv;..\..\model\en_words.tsv;..\..\model\model.json"
+             Link="model\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
