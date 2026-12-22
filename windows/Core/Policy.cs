@@ -25,6 +25,8 @@ internal static class Policy
                 return false;
             return Hangul.Compose(Model.KoreanNorm(keys)).Any(ch => !Hangul.IsSyllable(ch) && ch != '\'');
         }
+        // ㅇㅇ ㄴㄴ ㄱㄱ with the English source on, unless an English sentence is under way.
+        if (mode == Lang.En && latin is "dd" or "ss" or "rr" && prev != Lang.En) return true;
         if (keys.Length < 2 || keys.Length > 40) return false;
         var ek = Model.EnglishNorm(keys);
         var koText = Hangul.Compose(Model.KoreanNorm(keys));
@@ -75,7 +77,7 @@ internal static class Policy
             if (ew < 2.5 && kw >= 4.0) return true;
             return atStart && keys.Length <= 3 && kw >= 4.5;   // "so" / "to" opening a Korean sentence
         }
-        if (keys.Length == 1) return ek is "a" or "i";
+        if (keys.Length == 1) return ek is "a" or "i" or "u";
         if (keys.Length > 3 || ew < 4.5) return false;
         if (kw < KoKeep + 1.0 && ew - kw >= 1.5) return true;
         return atStart && ew >= 5.5;

@@ -29,6 +29,16 @@ dataset tensor torch numpy pandas llm gpt claude gemini prompt token tokens embe
 gpu cpu ram ssd wifi bluetooth usb hdmi pdf png jpg gif mp4 csv txt exe dmg zip config env localhost
 login logout signup email gmail google youtube instagram iphone ipad macbook airpods slack discord zoom notion""".split()
 
+# Chat spelling that film subtitles do not have.
+KO_SLANG = """걍 넹 넵 넴 넵넵 옙 옹 웅 엉 좀 젤 넘 낼 담 맘 땜 걔 쟤 얘 쌤 겜 셤 갠 갠톡 톡 카톡 단톡 디엠 왤케 왜케 일케 절케 글케
+어케 어캐 우케 암튼 아님 아녀 아뇨 맞음 없음 있음 됨 안됨 함 했음 봤음 갔음 옴 감 중임 거임 뭐임 왜임 인듯 듯 각 실화 레알 리얼
+존나 졸라 개웃겨 개좋아 개웃기네 대박 헐 헉 쌉 쌉가능 가능 불가 노잼 꿀잼 핵 극혐 인정 동의 ㄹㅇ 슴다 겠슴다 임다 함다 했슴다
+해줘 해주라 해봐 돌려봐 알려줘 보내줘 냅둬 냅두자 ㅇㅋ 오키 오케 굿 굳 쩐다 쩔어 빡쳐 빡세 귀찮 귀찮아 개꿀 꿀팁 현타 멘붕
+커밋 푸시 풀리퀘 머지 빌드 배포 디버깅 버그 에러 로그 서버 클라 깃허브 깃헙 코드 리팩토링 테스트 프롬프트 토큰 에이전트 클로드""".split()
+EN_SLANG = """lol lmao rofl omg wtf idk idc tbh imo imho btw brb bbl afk gtg ttyl thx thanks pls plz ty np yw rn atm asap tmr tmrw
+tonite nah yeah yep yup nope gonna wanna gotta kinda sorta dunno lemme gimme ya yall ur im ive dont cant wont didnt isnt whats thats
+bro bruh dude sup hmm ok okay kk gg wp ez irl dm pr repo config bug fix merge deploy app apps dev prod""".split()
+
 # Particles and endings for eojeols that are not listed as a whole.
 PARTICLES = """은 는 이 가 을 를 의 에 에서 에게 께 께서 한테 한테서 로 으로 로서 으로서 로써 으로써 와 과 랑 이랑 하고
 도 만 까지 부터 마저 조차 밖에 처럼 같이 보다 마다 쯤 씩 뿐 대로 만큼 요 이요 야 이야 아 여 이여 나 이나 든 이든
@@ -120,6 +130,13 @@ def main(corpus):
         t = t.lower()
         if t.isalpha():
             en_counts[t] = max(en_counts.get(t, 0), top // 20_000)
+
+    ko_top = max(ko_counts.values())
+    for word in KO_SLANG:
+        if HANGUL.match(word):
+            ko_counts[word] = max(ko_counts.get(word, 0), ko_top // 30)
+    for word in EN_SLANG:
+        en_counts[word] = max(en_counts.get(word, 0), top // 5_000)
 
     ko_items = [(korean_norm(to_keys(word)), c) for word, c in ko_counts.items()]
     en_items = [(word, c) for word, c in en_counts.items()]

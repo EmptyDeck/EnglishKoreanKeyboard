@@ -21,6 +21,9 @@ def decide(model, keys, latin, mode, prev=None):
         if mode != "ko" or tail not in CONTRACTIONS or not (base == "i" or base in model.en_words):
             return None
         return True if any(not ("\uac00" <= ch <= "\ud7a3") and ch != "'" for ch in compose(korean_norm(keys))) else None
+    # ㅇㅇ ㄴㄴ ㄱㄱ with the English source on, unless an English sentence is under way.
+    if mode == "en" and latin in ("dd", "ss", "rr") and prev != "en":
+        return True
     if len(keys) < 2 or len(keys) > 40:
         return None
     ek = english_norm(keys)
@@ -80,7 +83,7 @@ def retro(model, keys, latin, mode, at_start):
             return True
         return at_start and len(keys) <= 3 and kw >= 4.5   # "so" / "to" opening a Korean sentence
     if len(keys) == 1:
-        return ek in ("a", "i")
+        return ek in ("a", "i", "u")
     if len(keys) > 3 or ew < 4.5:
         return False
     if kw < KO_KEEP + 1.0 and ew - kw >= 1.5:
