@@ -27,7 +27,7 @@ func decide(_ model: Model, keys: String, latin: String, mode: Lang, prev: Lang?
     }
     let count = scalars.count
     // ㅇㅇ ㄴㄴ ㄱㄱ with the English source on, unless an English sentence is under way.
-    if mode == .en && (latin == "dd" || latin == "ss" || latin == "rr") && prev != .en { return true }
+    if mode == .en && (latin == "dd" || latin == "ss" || latin == "rr" || latin == "zz") && prev != .en { return true }
     if count < 2 || count > 40 { return false }
     let ek = keys.lowercased()
     let koText = Hangul.compose(koreanNorm(keys))
@@ -77,11 +77,13 @@ func retro(_ model: Model, keys: String, latin: String, mode: Lang, atStart: Boo
     let kw = model.koWords[koText] ?? 0.0
     if mode == .en {
         if latin.unicodeScalars.count > 1 && isAllUpper(latin) { return false }
+        if latin == "wha" { return true }  // 좀
         if count <= 3 && kw >= 3.0 && ew < enKeep && kw - ew >= 0.7 { return true }
         if ew < 2.5 && kw >= 4.0 { return true }
         return atStart && count <= 3 && kw >= 4.5  // "so" / "to" opening a Korean sentence
     }
     if count == 1 { return ek == "a" || ek == "i" || ek == "u" }
+    if ek == "cd" || ek == "ls" { return true }  // shell commands, not ㅊㅇ / ㅣㄴ
     if count > 3 || ew < 4.5 { return false }
     if kw < koKeep + 1.0 && ew - kw >= 1.5 { return true }
     return atStart && ew >= 5.5

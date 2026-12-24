@@ -79,6 +79,10 @@ check("undo", "dkssud \b", "dkssud ", end_mode="en")
 check("undo remembers", "dkssud \bdkssud ", "dkssud dkssud ")
 check("backspace then retype", "dkssux\bdgktpdy ", "안녕하세요 ")
 check("chat", "zzzz ", "ㅋㅋㅋㅋ ")
+check("chat zz", "zz ", "ㅋㅋ ")
+check("retro wha", "wha qhsownj ", "좀 보내줘 ")
+check("retro cd", "cd Documents ", "cd Documents ", mode="ko")
+check("retro ls", "ls -la ", "ls -la ", mode="ko")
 check("punct", "dkssudgktpdy. qksrkqtmqslek! ", "안녕하세요. 반갑습니다! ")
 
 # manual switch

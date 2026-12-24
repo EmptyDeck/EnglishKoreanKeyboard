@@ -30,6 +30,7 @@ final class KeyboardService {
     private var applying = false        // an edit is being typed
     private var draining = false        // replayed keys are still on their way to the app
     private var generation = 0          // bumped when a pending edit must be dropped
+    private var editSerial = 0          // identifies the latest edit, for the watchdog
     private var down: Set<Int> = []
     private var held: [CGEvent] = []
     private var swallowed: Set<Int> = []
@@ -226,6 +227,12 @@ final class KeyboardService {
             return
         }
         applying = true
+        editSerial += 1
+        let serial = editSerial
+        // Safety net: if the edit chain never reaches finish(), release the keyboard.
+        later(1.0) { [self] in
+            if applying && serial == editSerial { applying = false; engine.reset(); drain() }
+        }
         let started = generation
         let app = NSWorkspace.shared.frontmostApplication?.processIdentifier
         // Leave the tap callback first so a passed-through key is delivered before our edit.
@@ -250,7 +257,19 @@ final class KeyboardService {
                 type(edit.text)
                 later(0.03) { [self] in
                     InputSource.select(edit.mode)
-                    later(0.02) { [self] in finish() }
+                    if edit.mode == .ko {
+                        // macOS can report Korean without engaging the input method;
+                        // switching away and back once makes it take.
+                        later(0.03) { [self] in
+                            InputSource.select(.en)
+                            later(0.03) { [self] in
+                                InputSource.select(.ko)
+                                later(0.05) { [self] in finish() }
+                            }
+                        }
+                    } else {
+                        later(0.02) { [self] in finish() }
+                    }
                 }
             }
         }
@@ -284,6 +303,10 @@ final class KeyboardService {
             draining = true
             sentinel.setIntegerValueField(.eventSourceUserData, value: Self.drainMark)
             sentinel.post(tap: .cghidEventTap)
+            // Safety net: if the marker never comes back through the tap, stop holding keys.
+            later(0.5) { [self] in
+                if draining { draining = false; if !applying { drain() } }
+            }
         }
     }
 
