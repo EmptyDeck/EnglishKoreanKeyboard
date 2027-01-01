@@ -4,6 +4,8 @@
 
 한/영 상태를 잘못 두고 쳐도, 단어가 끝나는 순간 알아서 고쳐 줍니다. macOS와 Windows.
 
+![Use Demo Gif](assets/demo.gif)
+
 ```
 dkssudgktpdy␣   →  안녕하세요␣   (영문 상태였음 → 한글로 바꾸고 입력기도 한글로)
 ㅗ디ㅣㅐ␣       →  hello␣        (한글 상태였음)
